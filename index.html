@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风扇琴 · Electric Fan Harp</title><link rel="stylesheet" href="styles.css"></head>
+<body class="night">
+<header><div class="bar"><svg width="46" height="46" viewBox="-24 -24 48 48" fill="currentColor"><path id="blade" d="M-3 -4Q-16 -22 0 -22T4 -5Z"/><use href="#blade" transform="rotate(90)"/><use href="#blade" transform="rotate(180)"/><use href="#blade" transform="rotate(270)"/><circle r="3.5" fill="#fa4827"/></svg>
+<h1 data-text="title">风扇琴</h1><strong>ELECTRIC<br>FAN HARP</strong>
+<select id="language" aria-label="界面语言">
+<option value="zh-CN" lang="zh-CN">简体中文</option><option value="zh-TW" lang="zh-TW">繁體中文</option>
+<option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option><option value="es" lang="es">Español</option></select>
+<button id="resetAll"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 2v6h6M3 8a7.3 7.3 0 1 1 .4 5"/></svg><span data-text="resetAll">一键复位</span></button>
+<button id="help"><i>?</i><span data-text="help">演奏指南</span></button>
+<button class="black" id="export"><svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M10 1V13M5 8L10 13L15 8M2 12V18H18V12"/></svg><span data-text="export">导出图纸</span></button></div></header>
+<main><section id="stage" aria-label="风扇琴试奏区">
+<div class="tag"><b></b> LIVE STAGE</div>
+<button id="lighting" aria-pressed="true" title="切换暗场与明场"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 14C7 11 4 11 4 7A6 6 0 0 1 16 7C16 11 13 11 13 14ZM7 17H13M9 19H11"/></svg><span>暗场</span></button>
+<div id="machine"><svg viewBox="-300 -245 600 656" id="fan"></svg><div id="rotor"></div><div id="cap"></div>
+<div id="flare"></div><div id="dial" title="滚动鼠标或上下拖动调压" aria-hidden="true"></div><output id="readout"></output></div>
+<svg id="wire" width="100%" height="100%"><path fill="none" stroke="#191a1c" stroke-width="5" id="lead"/></svg>
+<div id="pick"><div>LIGHT<br>PICK</div></div>
+<div class="hint"><svg width="16" height="21" viewBox="0 0 16 21"><rect x="1" y="1" width="14" height="19" rx="7" stroke="currentColor" stroke-width="1.8" fill="none"/><path fill="#f54320" d="M7 3Q3 4 3 10H7Z"/></svg><span data-text="hint">按住左键滑动演奏 · 滚轮推弦</span><span class="touch" data-text="touch">按住扇面，向内或向外滑动演奏</span></div>
+</section>
+<aside><nav><button id="play" class="selected" data-text="play">演奏</button><button id="edit" data-text="edit">扇叶</button><button id="tune" data-text="tune">调音</button><button id="fx" data-text="fx">效果器</button></nav>
+<div class="panel" id="controls">
+<div class="screen"><div class="line"><small>FREQUENCY</small><small id="track">RING --</small></div>
+<div class="line"><div><output id="freq">0.0</output> Hz</div><output id="note">--</output></div>
+<canvas id="wave" width="660" height="126"></canvas>
+<div class="line pickup"><small data-text="pickup">光 PICK</small><div><div id="lightBar"></div></div><output id="strength">--</output></div></div>
+<div class="line"><label data-text="gear">风速档位</label><span><output id="rpm"></output> RPM</span></div>
+<div id="keys"><button data-text="off">停</button><button data-text="low">弱</button><button data-text="mid">中</button><button data-text="high">强</button></div>
+<div class="line"><label for="volt"><span data-text="volt">调压器</span> <small data-text="bend">推弦</small></label><span><output id="volts"></output> V</span></div>
+<input id="volt" type="range" min="160" max="240" value="200" step=".1">
+<div class="line scale"><small>160 V</small><small>240 V</small></div>
+<div class="line"><label for="volume" data-text="volume">输出音量</label><span><output id="level"></output> %</span></div>
+<input type="range" id="volume" value="40">
+</div>
+<div class="panel" id="design" hidden>
+<div id="templates" aria-label="扇叶模板">
+<button id="dwg" aria-pressed="true"><span data-text="dwg">改良版</span><small data-text="equal">十二平均律近似</small></button>
+<button id="book" aria-pressed="false"><span data-text="book">经典版</span><small data-text="just">纯律</small></button>
+</div>
+<div class="line"><label for="count" data-text="count">轨道数量</label><span><output id="total"></output> / 24</span></div>
+<input type="range" min="1" max="24" value="8" id="count">
+<div class="octaves"><button data-count="8" data-text="rings">8 环</button><button data-count="16" data-text="rings">16 环</button><button data-count="24" data-text="rings">24 环</button></div>
+<div class="line"><label for="width" data-text="width">孔宽占比</label><span><output id="ratio"></output> %</span></div>
+<input type="range" min="10" max="85" value="33.33333333333333" step="any" id="width">
+<div class="line"><label data-text="holes">每环孔数</label><small data-text="order">由内向外 · 1–192</small></div><div id="rings"></div>
+<button id="reset" data-text="reset">恢复当前模板</button></div>
+<div class="panel" id="tuner" hidden>
+<div class="line"><label for="target" data-text="target">目标音高</label><small id="tuneRpm"></small></div>
+<input id="target" type="text" value="A4" placeholder="A4、F#4、Bb3 或 440 Hz" spellcheck="false" autocomplete="off" maxlength="25">
+<p class="sub" data-text="example">支持音名或频率，如 F#4、Bb3、440 Hz</p>
+<div class="screen" id="solution" aria-live="polite">
+<div class="line"><small data-text="best">建议孔数</small><small id="goal"></small></div>
+<div class="line"><output id="best">--</output><output id="offset"></output></div>
+<div class="line"><span id="actual"></span><span id="ideal"></span></div>
+</div>
+<div class="line"><label for="destination" data-text="dest">写入轨道</label><small data-text="inside">由内向外</small></div>
+<select id="destination"></select>
+<button class="black" id="applyHoles" data-text="apply">应用孔数</button>
+<button class="outline" id="applyPitch" data-text="adjust">应用并微调电压</button>
+<p id="tuneStatus" role="status"></p>
+</div>
+<div class="panel" id="effects" hidden>
+<div class="line"><label for="tonePreset" data-text="tone">音色预设</label><small id="modified"></small></div>
+<select id="tonePreset"><option value="roar" data-text="roar">电器嘶吼</option><option value="live" data-text="live">现场主音</option><option value="dry" data-text="dry">光电原声</option><option value="fuzz" data-text="fuzz">粗粒失真</option><option value="space" data-text="space">空灵回响</option></select>
+<div id="sliders"></div>
+<button class="outline" id="restoreTone" data-text="restore">恢复预设</button>
+</div>
+<div class="foot"><span id="mode">改良版</span><div></div><a href="https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0" target="_blank" rel="noopener noreferrer"><span data-text="author">作者 · B站</span> ↗</a></div></aside></main>
+<div id="notice" role="status"></div>
+<dialog id="guide"><button class="close" aria-label="关闭">×</button><h2 data-text="help">演奏指南</h2>
+<p data-text="guide1">将光 Pick 顶端的红点对准孔环，按住左键或用手指滑动。暗场中越靠近右上方的灯泡，声音越响。明场各处拾音一致。松开后，回声与混响自然消退。</p>
+<p data-text="guide2">用 1、2、3 切换弱、中、强档，0 停转。滚动鼠标滚轮调压，按住 Shift 可精调。转速随电压线性变化，画面慢放以便观察。</p>
+<p data-text="guide3">也可以上下拖动握把上的调压轮。试奏区右上角可切换暗场和明场，灯光不影响音高。</p>
+<p data-text="guide4">两套扇叶模板均为八环。每增加八环，音高上升一个八度，依次为 D、E、F、G、A、降 B、B、C。经典版按纯律扩展，改良版按十二平均律扩展，孔数取整。</p>
+<p data-text="guide5">调音时，所需孔数等于目标频率 × 60 ÷ 转速。音名以 A4 = 440 Hz 为准，音分显示实际音高与目标的差距。调压会改变所有环的音高。</p>
+<p data-text="guide6">默认音色为「电器嘶吼」。金属共鸣突出尖锐高频，电机杂音增加嗡鸣和破音。选择「光电原声」可听到原始脉冲音色。</p>
+<small data-text="credit">灵感源自 ELECTRONICOS FANTASTICOS! 与 ZUTOMAYO</small></dialog>
+<dialog id="drawing"><button class="close" aria-label="关闭">×</button><h2 data-text="draw">导出扇叶图纸</h2>
+<div id="drawings"><div id="preview"></div><div id="detail" hidden></div></div>
+<form id="sizes"><label><span data-text="radius">圆盘半径 (mm)</span><input required id="radius" type="number" value="200" min="1" max="5000" step="any"></label>
+<label><span data-text="bore">中心孔直径 (mm)</span><input required id="bore" type="number" value="8" min=".01" step="any"></label>
+<label class="check"><input id="addMounts" type="checkbox"><span data-text="mounts">加开三个固定孔</span> <small data-text="angle">等距 120°</small></label>
+<fieldset id="mountSizes" hidden disabled>
+<label><span data-text="distance">孔心距 (mm)</span><input required id="distance" type="number" value="15" min=".01" step="any"></label>
+<label><span data-text="diameter">固定孔直径 (mm)</span><input required id="diameter" type="number" value="4" min=".01" step="any"></label>
+<p data-text="measure">孔心距从圆盘中心量到每个固定孔的中心。</p>
+</fieldset>
+<p id="summary" role="status"></p><button type="button" id="originalSize" data-text="original">使用原图尺寸</button>
+<p data-text="cut">1∶1 矢量轮廓，未补偿切缝。加工前请核对轴孔、最小间距和材料强度。</p>
+<div class="line"><button class="black" value="dxf" data-text="download">下载 DXF</button><button class="black" value="svg" data-text="download">下载 SVG</button></div></form></dialog>
+<script src="i18n.js"></script><script src="geometry.js"></script><script src="pitch.js"></script><script src="effects.js"></script><script src="app.js"></script></body></html>
