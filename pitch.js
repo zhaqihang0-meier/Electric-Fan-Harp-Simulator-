@@ -4,7 +4,7 @@ const majorSteps=[2,4,5,7,9,10,11,12]
 const justRatios=[9/8,5/4,4/3,3/2,5/3,16/9,15/8,2]
 
 function defaultHoles(design,i){
-  if(i<8)return design.holes[i]
+  if(i<design.holes.length)return design.holes[i]
   const base=design.holes[7]*2**(Math.floor(i/8)-1)
   const ratio=design===designs.book?justRatios[i%8]:2**(majorSteps[i%8]/12)
   return Math.round(base*ratio)
@@ -40,8 +40,8 @@ function solvePitch(hz,rpm,baseRpm){
 function tuneOptions(){
   const select=$('destination')
   const selected=Math.min(+select.value,rings.length-1)
-  select.replaceChildren(...rings.map(({n},i)=>new Option(
-    t('ringOption',i+1,n)+(rpm?'　'+(n*rpm/60).toFixed(2)+' Hz':''),i)))
+  select.replaceChildren(...rings.map(({n,periods},i)=>new Option(
+    t('ringOption',i+1,n)+(periods!==n?' · P ≈ '+(+periods.toFixed(3))+' ✦':rpm?'　'+(n*rpm/60).toFixed(2)+' Hz':''),i)))
   select.value=selected
   showTuning()
 }
@@ -73,6 +73,7 @@ function applyTuning(adjust){
   const {n,voltage,error}=solvePitch(pitchHz($('target').value),rpm,presets[gear])
   if(error)return
   holes[i]=n
+  if(design.periods)uniform.add(i)
   fields()
   if(adjust){
     $('volt').value=voltage

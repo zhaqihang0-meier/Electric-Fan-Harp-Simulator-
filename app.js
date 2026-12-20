@@ -52,17 +52,33 @@ grille.style='position:absolute;inset:0;width:100%;height:100%'
 grille.innerHTML=repeat(80,i=>`<g transform="rotate(${4.5*i})"><path d="M0 -52L0 -190L4 -232" stroke="#413d36" stroke-width="1.7" opacity=".63" fill="none"/><path d="M-.5 -52L-.5 -190L3.5 -232" stroke="#fffef2" stroke-width=".85" fill="none"/></g>`)+
 '<circle r="59" fill="none" stroke="url(#fanChrome)" stroke-width="6"/>'
 $('cap').before(grille)
-let design=designs.dwg
+let design=designs.dwg,uniform=new Set()
+const designId=()=>Object.keys(designs).find(key=>designs[key]===design)
+function localTemplates(){
+  $('quick').replaceChildren(...Object.keys(designs).map(id=>new Option(t(id),id)))
+  $('quick').value=designId()
+  $('originalSize').textContent=t(harmony()?'defaultSize':'original')
+  illuminate()
+}
 let holes=design.holes.slice(),rings=[],gear=2,rpm=654,ring=-1,held=null,ctx,engine
 let light=1
 const presets=[0,520,654,820]
 const duty=()=>+$('width').value/100
 function renderMode(){
-  const custom=rings.length!==8 || rings.some((r,i)=>r.n!==design.holes[i]) || Math.abs(duty()-1/3)>1e-8
-  $('mode').textContent=t(design===designs.book?'book':'dwg')+(custom?' · '+t('custom'):'')
+  const custom=rings.length!==design.holes.length || rings.some((r,i)=>r.periods!==(design.periods||design.holes)[i]) || Math.abs(duty()-(design.duty||1/3))>1e-8
+  $('mode').textContent=t(designId())+(custom?' · '+t('custom'):'')
 }
 function rebuild(){
-  rings=tracks(holes.slice(0,+$('count').value),duty(),design)
+  rings=tracks(holes.slice(0,+$('count').value),duty(),design,uniform)
+  document.body.classList.toggle('harmony',harmony())
+  for(const id of ['chordDeck','slotNote','drawNote'])$(id).hidden=!harmony()
+  $('quick').value=designId()
+  $('originalSize').textContent=t(harmony()?'defaultSize':'original')
+  $('rings').querySelectorAll('label').forEach((label,i)=>{
+    const r=rings[i],special=r.n!==r.periods
+    label.classList.toggle('longSlot',special)
+    label.title=special?'P ≈ '+(+r.periods.toFixed(3)):''
+  })
   $('rotor').innerHTML=contour(rings,20,.2)
   const svg=$('rotor').firstChild
   // Punch the holes through one opaque rotating plate above the stationary lamp.
@@ -75,6 +91,12 @@ function rebuild(){
   svg.insertAdjacentHTML('beforeend','<circle id="writeRing" fill="none" stroke="#6ddfff" opacity="0"/><circle id="focus" fill="none" stroke="#ff491c" opacity="0"/>')
   $('total').value=rings.length
   $('ratio').value=+($('width').valueAsNumber.toFixed(1))
+  if(harmony()){
+    $('rotor').insertAdjacentHTML('afterbegin','<svg id="lampRow" viewBox="-20 -20 40 40" aria-hidden="true"></svg>')
+    restoreLED()
+  }else $('ledGlow').replaceChildren()
+  engine?.mount(harmony()?rings:null)
+  warmChordAudio()
   renderMode()
   sense(-1)
   engine?.waveform(duty())
@@ -85,7 +107,7 @@ function fields(){
   for(const b of document.querySelectorAll('[data-count]'))b.setAttribute('aria-pressed',b.dataset.count===$('count').value)
   $('rings').innerHTML=repeat(+$('count').value,i=>`<label>${String(i+1).padStart(2,'0')}<input type="number" min="1" max="${MAX_HOLES}" required value="${holes[i]}"></label>`)
   $('rings').querySelectorAll('input').forEach((el,i)=>{
-    el.oninput=()=>{if(el.validity.valid){holes[i]=+el.value;rebuild()}}
+    el.oninput=()=>{if(el.validity.valid){holes[i]=+el.value;uniform.delete(i);rebuild()}}
     el.onchange=()=>el.value=holes[i]
   })
   rebuild()
@@ -109,22 +131,33 @@ $('destination').onchange=showTuning
 $('applyHoles').onclick=()=>applyTuning(false)
 $('applyPitch').onclick=()=>applyTuning(true)
 setupEffects()
+setupChords()
 function resetDesign(){
+  stop()
   holes=design.holes.slice()
-  for(const id of ['count','width']){$(id).value=$(id).defaultValue;paint($(id))}
+  uniform=new Set()
+  chord='C';lit=[]
+  $('count').value=holes.length
+  $('width').value=design.duty?100*design.duty:$('width').defaultValue
+  for(const id of ['count','width'])paint($(id))
   fields()
 }
 $('reset').onclick=resetDesign
 const drafts=new Map()
+$('quick').onchange=()=>{$($('quick').value).click();$('quick').blur()}
 for(const [id,next] of Object.entries(designs))$(id).onclick=()=>{
   if(next===design)return
-  drafts.set(design,{holes,count:$('count').value,width:$('width').value,radius:$('radius').value,bore:$('bore').value,
+  stop()
+  drafts.set(design,{holes,chord,lit,uniform,count:$('count').value,width:$('width').value,radius:$('radius').value,bore:$('bore').value,
     addMounts:$('addMounts').checked,distance:$('distance').value,diameter:$('diameter').value})
   design=next
   for(const key of Object.keys(designs))$(key).setAttribute('aria-pressed',key===id)
   const draft=drafts.get(next)
   if(draft){
     holes=draft.holes
+    chord=draft.chord
+    lit=draft.lit
+    uniform=draft.uniform
     for(const key of ['count','width','radius','bore','distance','diameter'])$(key).value=draft[key]
     $('addMounts').checked=draft.addMounts
     paint($('count'))
@@ -138,15 +171,30 @@ for(const [id,next] of Object.entries(designs))$(id).onclick=()=>{
     resetDesign()
   }
 }
+// Warm the audio device and optical waves after a user chooses a disc.
+let warmTimer
+function warmChordAudio(){
+  clearTimeout(warmTimer)
+  if(!harmony() || (!ctx && !navigator.userActivation?.hasBeenActive))return
+  warmTimer=setTimeout(()=>{
+    if(!harmony())return
+    if(!ctx)audio()
+    engine.prepareBank()
+  },80)
+}
 function audio(){
   if(!ctx){
     ctx=new AudioContext()
     engine=createEngine(ctx)
+    engine.mount(harmony()?rings:null)
     engine.waveform(duty())
   }
   if(ctx.state==='suspended')ctx.resume()
 }
 function sound(){
+  if(harmony()){harmonySound();return}
+  $('freqLabel').textContent='FREQUENCY'
+  $('freq').classList.remove('multi')
   const f=ring<0?0:rings[ring].n*rpm/60
   $('freq').value=f.toFixed(1)
   $('note').value=f?noteName(f):'--'
@@ -156,8 +204,9 @@ function sound(){
   engine?.play(f,held!==null&&f>0,light,+$('volume').value/100)
 }
 function displayLight(){
-  const percent=ring<0?0:Math.round(100*light)
-  $('strength').value=ring<0?'--':percent+'%'
+  const idle=ring<0&&audition===null
+  const percent=idle?0:Math.round(100*light)
+  $('strength').value=idle?'--':percent+'%'
   $('lightBar').style.width=percent+'%'
   $('pick').style.setProperty('--glow',percent/10+'px')
 }
@@ -204,6 +253,7 @@ $('lighting').onclick=()=>{
   $('lighting').setAttribute('aria-pressed',night)
   $('lighting').querySelector('span').textContent=night?t('dark'):t('bright')
   if(held===null)park()
+  else sound()
 }
 let drag=null
 $('dial').onpointerdown=e=>{
@@ -245,6 +295,13 @@ function move(e){
   place(e.clientX-box.left,e.clientY-box.top)
   const r=Math.hypot(e.clientX-disk.left-disk.width/2,e.clientY-disk.top-disk.height*245/656)*20/(disk.width*.355)
   const i=r<rings[0].inner||r>rings.at(-1).outer?-1:Math.floor((r-rings[0].inner)/rings[0].pitch)
+  if(harmony()){
+    pickRadius=r
+    pickAngle=Math.atan2(e.clientY-disk.top-disk.height*245/656,e.clientX-disk.left-disk.width/2)
+    if(i!==ring)sense(i)
+    else if(i>=0)sound()
+    return
+  }
   // Match the fixed bulb, measured in disc radii for consistent touch and mouse response.
   const distance=Math.hypot(e.clientX-disk.left-disk.width*.735,
     e.clientY-disk.top-disk.height*.107)/(disk.width*.355)
@@ -256,6 +313,8 @@ function move(e){
   }
 }
 function stop(){
+  chordHolds.clear()
+  if(audition!==null){audition=null;illuminate()}
   held=null
   $('pick').classList.remove('on')
   park()
@@ -288,7 +347,7 @@ let last=0,angle=0
 function frame(time){
   angle=(angle+Math.min(60,time-last)*rpm*.00003)%360
   last=time
-  $('rotor').firstChild.style.transform='rotate('+angle+'deg)'
+  $('rotor').lastChild.style.transform='rotate('+angle+'deg)'
   engine?.analyser.getFloatTimeDomainData(samples)
   pen.clearRect(0,0,660,126)
   pen.strokeStyle='#caff90'
@@ -308,7 +367,7 @@ for(const id of Object.keys(panels))$(id).onclick=()=>{
   }
   highlightDestination()
 }
-$('help').onclick=()=>$('guide').showModal()
+$('help').onclick=()=>{stop();$('guide').showModal()}
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
 function preview(){
   const R=+$('radius').value,D=+$('bore').value
@@ -341,7 +400,7 @@ function preview(){
     (!baseValid?boreError||t('badSize'):conflict||t('minimum'))
   return valid?{R,D,mounts}:null
 }
-$('export').onclick=()=>{preview();$('drawing').showModal()}
+$('export').onclick=()=>{stop();preview();$('drawing').showModal()}
 $('sizes').oninput=preview
 $('originalSize').onclick=()=>{
   $('radius').value=design.radius
@@ -358,7 +417,7 @@ $('sizes').onsubmit=e=>{
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([data],{type:ext==='svg'?'image/svg+xml':'application/dxf'}))
   const mounting=mounts.length?`-3x${+$('diameter').value}-at${+$('distance').value}`:''
-  link.download=`FanHarp-${design===designs.book?'Wada':'Custom'}-R${R}-D${D}-${rings.length}rings${mounting}.${ext}`
+  link.download=`FanHarp-${harmony()?designId():design===designs.book?'Wada':'Custom'}-R${R}-D${D}-${rings.length}rings${mounting}.${ext}`
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -389,8 +448,7 @@ $('resetAll').onclick=()=>{
   for(const id of ['bore','distance'])$(id).setCustomValidity('')
   drafts.clear()
   design=designs.dwg
-  $('dwg').setAttribute('aria-pressed','true')
-  $('book').setAttribute('aria-pressed','false')
+  for(const id of Object.keys(designs))$(id).setAttribute('aria-pressed',id==='dwg')
   gear=2
   angle=0
   light=1

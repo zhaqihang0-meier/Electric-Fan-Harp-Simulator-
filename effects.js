@@ -62,6 +62,20 @@ function roomImpulse(context){
   return buffer
 }
 
+// Fourier series of one turn. Every frequency is an integer multiple of the
+// shaft speed, including on lanes with a long slot. Web Audio band-limits it.
+function opticalWave(context,track){
+  const real=new Float32Array(1025),imag=new Float32Array(1025)
+  slots([track],(_,__,a,b)=>{
+    const increment=track.n===track.periods?track.n:1
+    for(let k=increment;k<real.length;k+=increment){
+      real[k]+=(Math.sin(b*k)-Math.sin(a*k))/(Math.PI*k)
+      imag[k]+=(Math.cos(a*k)-Math.cos(b*k))/(Math.PI*k)
+    }
+  })
+  return context.createPeriodicWave(real,imag,{disableNormalization:true})
+}
+
 function createEngine(context){
   const nodeGain=value=>{
     const node=context.createGain()
@@ -69,7 +83,8 @@ function createEngine(context){
     return node
   }
   const smooth=(param,value,time=.012)=>param.setTargetAtTime(value,context.currentTime,time)
-  const envelope=nodeGain(0),input=nodeGain(1),master=nodeGain(0)
+  const envelope=nodeGain(0),input=nodeGain(1),master=nodeGain(0),mono=nodeGain(1)
+  mono.connect(envelope)
   envelope.connect(input)
   const lfo=context.createOscillator(), depth=nodeGain(0)
   lfo.frequency.value=5.4
@@ -79,7 +94,7 @@ function createEngine(context){
     const osc=context.createOscillator(),level=nodeGain(0)
     if(multiple===.5)osc.type='sawtooth'
     depth.connect(osc.detune)
-    osc.connect(level).connect(envelope)
+    osc.connect(level).connect(mono)
     osc.start()
     return {osc,level,multiple}
   })
@@ -173,6 +188,57 @@ function createEngine(context){
   analyser.fftSize=2048
   master.connect(analyser).connect(context.destination)
   let playing=false,lastHz=0
+  let bank=[],layout=null,shaftSpeed=0
+  function mount(next){
+    if(layout===next)return
+    layout=next
+    for(const {osc,level} of bank){
+      level.disconnect()
+      depth.disconnect(osc.detune)
+      drift.disconnect(osc.detune)
+      flutter.disconnect(osc.detune)
+      osc.stop()
+    }
+    bank=[]
+    shaftSpeed=0
+    mono.gain.value=layout?0:1
+    configure()
+  }
+  function prepareBank(){
+    if(!layout||bank.length)return
+    bank=layout.map(track=>{
+      const osc=context.createOscillator(),level=nodeGain(0)
+      osc.frequency.value=0
+      osc.setPeriodicWave(opticalWave(context,track))
+      for(const mod of [depth,drift,flutter])mod.connect(osc.detune)
+      osc.connect(level).connect(envelope)
+      return {osc,level,weight:0}
+    })
+    const now=context.currentTime
+    for(const v of bank)v.osc.start(now)
+  }
+  function chords(weights,rpm,volume){
+    const intensity=Math.max(0,...weights)
+    const active=intensity>0&&rpm>0
+    if(active){
+      prepareBank()
+      const norm=Math.max(1,weights.reduce((s,w)=>s+w/intensity,0))
+      bank.forEach((voice,i)=>{
+        const {osc,level}=voice
+        if(!shaftSpeed)osc.frequency.setValueAtTime(rpm/60,context.currentTime)
+        else if(shaftSpeed!==rpm)smooth(osc.frequency,rpm/60,Math.max(.001,tone.glide/3000))
+        const w=weights[i]/(norm*intensity)
+        if(w!==voice.weight)smooth(level.gain,1.75*w,.004)
+        voice.weight=w
+      })
+      shaftSpeed=rpm
+    }
+    if(!rpm)shaftSpeed=0
+    if(active!==playing)smooth(envelope.gain,active?1:0,active ? .003 : .006)
+    playing=active
+    pickup(active?intensity:0)
+    smooth(master.gain,volume*.2)
+  }
   function waveform(duty){
     const real=new Float32Array(65),imag=new Float32Array(65)
     for(let k=1;k<65;k++)real[k]=2*Math.sin(Math.PI*k*duty)/(Math.PI*k)
@@ -185,7 +251,7 @@ function createEngine(context){
     smooth(voices[1].level.gain,.55*h)
     smooth(voices[2].level.gain,.47*h)
     smooth(voices[3].level.gain,motor*.51)
-    smooth(bodyMix.gain,1.5*m)
+    smooth(bodyMix.gain,layout?0:1.5*m)
     smooth(ripple.gain,motor*.63)
     smooth(flutter.gain,motor*95)
     smooth(drift.gain,motor*390)
@@ -222,5 +288,5 @@ function createEngine(context){
     smooth(master.gain,volume*.20)
   }
   configure()
-  return {waveform,configure,play,pickup,analyser}
+  return {waveform,configure,play,pickup,analyser,mount,chords,prepareBank}
 }

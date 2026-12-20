@@ -1,25 +1,39 @@
 // Model coordinates use the DWG's 20-unit radius, positive Y up.
+// P is inferred from the regular spacing, not a fractional number of holes.
+// Low disc = 和音2 (mounted); high disc = 和音1 (laser cutter).
+const lowOctave=[9,9.5,10,32/3,34/3,12,12.75,13.5,14.25,15,16,17]
+const middleOctave=lowOctave.map(n=>n*2)
+function harmonyDesign(periods,duty,phase,height){
+  return {periods,holes:periods.map(Math.floor),first:5.7,pitch:14.1,height,
+    radius:170,bore:8,duty,phase}
+}
 const designs = {
   dwg: {holes:[24,27,30,32,36,40,45,48], first:8, pitch:12, height:.8, radius:20, bore:.2},
   // Ø340 mm, 2 mm outer margin and gaps, eight 11.5 mm lanes.
   book: {holes:[18,24,27,30,32,36,40,48], first:62*20/170, pitch:108*20/170,
-         height:11.5/13.5, radius:170, bore:8}
+         height:11.5/13.5, radius:170, bore:8},
+  chord1:harmonyDesign([...middleOctave,36,38,40,43,45,48,51,54,57,60,64,68],.5,0,.68),
+  chord2:harmonyDesign([...lowOctave,...middleOctave],1/3,-87,.74)
 }
 const tau = Math.PI*2
 const fmt = n=>+n.toFixed(8)
-function tracks(holes,duty,design=designs.dwg){
+function tracks(holes,duty,design=designs.dwg,uniform=new Set()){
   const pitch=design.pitch/holes.length
   return holes.map((n,i)=>{
     const inner=design.first+i*pitch
     const offset=design===designs.dwg && holes.length===8 ? [0,0,0,2,0,1,0,0][i]/3 : 0
-    return {inner,outer:inner+design.height*pitch,n,offset,duty,pitch}
+    const periods=design.periods && !uniform.has(i) && design.holes[i]===n ? design.periods[i] : n
+    const phase=design.periods?(design.phase+15*i)*tau/360:0
+    return {inner,outer:inner+design.height*pitch,n,offset,duty,pitch,periods,phase}
   })
 }
 function slots(rings,visit){
-  for(const {inner,outer,n,offset,duty} of rings){
+  for(const {inner,outer,n,offset,duty,periods,phase} of rings){
+    const step=tau/periods
     for(let j=0;j<n;j++){
-      const a=tau*(j+offset)/n
-      visit(inner,outer,a,a+tau*duty/n)
+      // Wrap the leftover angle into the first slot. The last web stays intact.
+      const a=phase+step*(j+offset)
+      visit(inner,outer,j===0?a-step*(periods-n):a,a+step*duty)
     }
   }
 }
